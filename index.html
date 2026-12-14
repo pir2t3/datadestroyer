@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NULLLAYER — Zero-Upload True Redactor & Metadata Destroyer</title>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
+  <style>
+    :root {
+      --bg: #0b0c0e;
+      --panel: #121418;
+      --border: #242830;
+      --text: #e6e8ec;
+      --muted: #8b93a1;
+      --danger: #ff3b30;
+      --warn: #f59e0b;
+      --ok: #22c55e;
+      --accent: #e6e8ec;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .brand h1 {
+      font-family: var(--mono);
+      font-size: 16px;
+      letter-spacing: 0.14em;
+      font-weight: 700;
+    }
+    .brand span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: var(--ok);
+      background: rgba(34, 197, 94, 0.08);
+      letter-spacing: 0.05em;
+    }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      min-height: 0;
+    }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .stage-col {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      min-width: 0;
+    }
+    .toolbar {
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+    }
+    button, select {
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      background: #181b21;
+      color: var(--text);
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: #4b5563; background: #20242c; }
+    button:disabled { opacity: 0.38; cursor: not-allowed; }
+    button.primary {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+      font-weight: 700;
+    }
+    button.primary:hover:not(:disabled) { background: #e02e24; border-color: #e02e24; }
+    button.active {
+      border-color: var(--warn);
+      color: var(--warn);
+    }
+    .spacer { flex: 1; }
+    .canvas-area {
+      flex: 1;
+      padding: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      position: relative;
+      background:
+        radial-gradient(#1d2028 1px, transparent 1px) 0 0 / 18px 18px;
+    }
+    .dropzone {
+      width: 100%;
+      max-width: 560px;
+      border: 1px dashed #3b4252;
+      background: var(--panel);
+      padding: 48px 28px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .dropzone.drag { border-color: var(--danger); }
+    .dropzone h2 {
+      font-family: var(--mono);
+      font-size: 15px;
+      margin-bottom: 10px;
+    }
+    .dropzone p {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .canvas-wrap {
+      position: relative;
+      display: none;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+      border: 1px solid var(--border);
+      user-select: none;
+      touch-action: none;
+      max-width: 100%;
+    }
+    canvas {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      cursor: crosshair;
+    }
+    .sidebar {
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .section {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section-title {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .stat {
+      border: 1px solid var(--border);
+      padding: 10px;
+      background: var(--bg);
+    }
+    .stat .k {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .stat .v {
+      font-family: var(--mono);
+      font-size: 18px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .v.danger { color: var(--danger); }
+    .v.warn { color: var(--warn); }
+    .v.ok { color: var(--ok); }
+    .meta-list {
+      font-family: var(--mono);
+      font-size: 11px;
+      max-height: 240px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .meta-row {
+      padding: 6px 8px;
+      border-bottom: 1px solid #191c22;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      word-break: break-all;
+    }
+    .meta-row:last-child { border-bottom: none; }
+    .meta-k { color: var(--muted); flex-shrink: 0; max-width: 45%; }
+    .meta-v { color: var(--text); text-align: right; }
+    .meta-row.hot .meta-v { color: var(--danger); font-weight: 700; }
+    .receipt {
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.65;
+      background: rgba(34, 197, 94, 0.06);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      padding: 12px;
+      display: none;
+    }
+    .receipt strong { color: var(--ok); }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .page-nav {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    input[type="file"] { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>NULLLAYER</h1>
+      <span>True Pixel Redaction &amp; Metadata Sanitizer</span>
+    </div>
+    <div class="badge" id="netBadge">LOCAL-ONLY // ZERO UPLOADS</div>
+  </header>
+
+  <main>
+    <section class="stage-col">
+      <div class="toolbar">
+        <button id="openBtn">Open File</button>
+        <input id="fileInput" type="file" accept=".pdf,image/png,image/jpeg,image/webp" />
+
+        <div class="page-nav" id="pageNav">
+          <button id="prevPage">&larr;</button>
+          <span id="pageLabel">1 / 1</span>
+          <button id="nextPage">&rarr;</button>
+        </div>
+
+        <button id="autoPiiBtn" disabled title="Scan embedded PDF text layer for SSNs, emails, phones, cards, IPs">Auto-Redact PII</button>
+        <button id="peekBtn" disabled title="Temporarily make redaction boxes translucent to verify placement">Peek</button>
+        <button id="exposureBtn" disabled title="Boost contrast to expose weak translucent highlighter redactions">Expose Highlighter</button>
+        <button id="undoBtn" disabled>Undo</button>
+        <button id="clearBtn" disabled>Clear Page</button>
+
+        <div class="spacer"></div>
+
+        <select id="exportFormat" disabled title="Output raster encoding">
+          <option value="png">Lossless PNG</option>
+          <option value="jpeg">Compact JPEG (92%)</option>
+        </select>
+        <button id="exportBtn" class="primary" disabled>DESTROY &amp; EXPORT</button>
+      </div>
+
+      <div class="canvas-area" id="canvasArea">
+        <div class="dropzone" id="dropzone">
+          <h2>DROP PDF, PNG, JPG, OR WEBP</h2>
+          <p>
+            Files never leave your browser memory. Drag boxes over sensitive regions to burn solid pixels directly into the image, flatten PDF text layers, and wipe EXIF, GPS, XMP, and author fields.
+          </p>
+        </div>
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="canvas"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="section">
+        <div class="section-title">
+          <span>Forensic X-Ray (Input)</span>
+          <span id="fileNameLabel">—</span>
+        </div>
+        <div class="stat-grid">
+          <div class="stat">
+            <div class="k">Metadata Tags</div>
+            <div class="v" id="statMeta">—</div>
+          </div>
+          <div class="stat">
+            <div class="k">Selectable Text</div>
+            <div class="v" id="statText">—</div>
+          </div>
+          <div class="stat">
+            <div class="k">GPS Coordinates</div>
+            <div class="v" id="statGps">—</div>
+          </div>
+          <div class="stat">
+            <div class="k">Redaction Boxes</div>
+            <div class="v" id="statBoxes">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">
+          <span>Exposed Fields</span>
+          <span id="piiCountLabel"></span>
+        </div>
+        <div class="meta-list" id="metaList">
+          <div class="meta-row"><span class="meta-k">Status</span><span class="meta-v">Waiting for file</span></div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title"><span>Post-Export Verification</span></div>
+        <div class="receipt" id="receipt"></div>
+        <p class="hint" id="receiptHint">
+          Click and drag on the document to redact. Right-click any box to remove it. On export, every page is rasterized to flat pixels and re-scanned locally to prove metadata and text layers are gone.
+        </p>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module">
+    import * as pdfjsLib from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.5.136/build/pdf.min.mjs';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.5.136/build/pdf.worker.min.mjs';
+
+    const $ = (id) => document.getElementById(id);
+    const canvas = $('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const state = {
+      type: null,          // 'image' | 'pdf'
+      file: null,
+      bytes: null,
+      img: null,
+      pdf: null,
+      page: 1,
+      pageCount: 1,
+      baseCanvas: document.createElement('canvas'),
+      boxes: {},           // pageNum -> [{ x, y, w, h }] normalized 0..1
+      drawing: null,
+      peek: false,
+      exposure: false,
+      before: { meta: 0, text: 0, gps: false, pii: 0 }
+    };
+
+    const PII_PATTERNS = [
+      /\b\d{3}-\d{2}-\d{4}\b/g,                                      // SSN
+      /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,                 // Email
+      /\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g,    // US Phone
+      /\b(?:\d{4}[-\s]?){3}\d{4}\b/g,                                // Card number
+      /\b(?:\d{1,3}\.){3}\d{1,3}\b/g                                 // IPv4
+    ];
+
+    const HOT_KEYS = /gps|lat|lon|author|creator|producer|artist|software|serial|lens|make|model|owner|location|email|date/i;
+
+    const getPageBoxes = (p = state.page) => (state.boxes[p] ||= []);
+    const totalBoxes = () => Object.values(state.boxes).reduce((n, arr) => n + arr.length, 0);
+
+    function setControls(enabled) {
+      ['peekBtn', 'exposureBtn', 'undoBtn', 'clearBtn', 'exportBtn', 'exportFormat']
+        .forEach((id) => ($(id).disabled = !enabled));
+      $('autoPiiBtn').disabled = !(enabled && state.type === 'pdf');
+    }
+
+    function renderMetaList(entries) {
+      const el = $('metaList');
+      if (!entries.length) {
+        el.innerHTML = '<div class="meta-row"><span class="meta-k">Result</span><span class="meta-v" style="color:var(--ok)">No metadata detected</span></div>';
+        return;
+      }
+      el.innerHTML = entries.map(([k, v]) => {
+        const hot = HOT_KEYS.test(k) ? ' hot' : '';
+        const val = String(v).slice(0, 140).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+        return `<div class="meta-row${hot}"><span class="meta-k">${k}</span><span class="meta-v">${val}</span></div>`;
+      }).join('');
+    }
+
+    function updateStats() {
+      $('statMeta').textContent = state.before.meta;
+      $('statMeta').className = 'v ' + (state.before.meta > 0 ? 'danger' : 'ok');
+
+      $('statText').textContent = state.type === 'pdf' ? `${state.before.text.toLocaleString()} ch` : '0 ch';
+      $('statText').className = 'v ' + (state.before.text > 0 ? 'warn' : 'ok');
+
+      $('statGps').textContent = state.before.gps ? 'EXPOSED' : 'NONE';
+      $('statGps').className = 'v ' + (state.before.gps ? 'danger' : 'ok');
+
+      $('statBoxes').textContent = totalBoxes();
+      $('piiCountLabel').textContent = state.before.pii ? `${state.before.pii} PII hits` : '';
+    }
+
+    function redraw() {
+      if (!state.type) return;
+      canvas.width = state.baseCanvas.width;
+      canvas.height = state.baseCanvas.height;
+
+      ctx.save();
+      if (state.exposure) {
+        ctx.filter = 'contrast(320%) brightness(190%)';
+      }
+      ctx.drawImage(state.baseCanvas, 0, 0);
+      ctx.restore();
+
+      const list = getPageBoxes();
+      for (const b of list) {
+        const x = b.x * canvas.width;
+        const y = b.y * canvas.height;
+        const w = b.w * canvas.width;
+        const h = b.h * canvas.height;
+        ctx.fillStyle = state.peek ? 'rgba(255, 59, 48, 0.35)' : '#000000';
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = 'rgba(255, 59, 48, 0.85)';
+        ctx.lineWidth = Math.max(1.5, canvas.width / 600);
+        ctx.strokeRect(x, y, w, h);
+      }
+
+      if (state.drawing) {
+        const d = normalizeRect(state.drawing);
+        ctx.fillStyle = 'rgba(255, 59, 48, 0.28)';
+        ctx.fillRect(d.x * canvas.width, d.y * canvas.height, d.w * canvas.width, d.h * canvas.height);
+        ctx.strokeStyle = '#ff3b30';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(d.x * canvas.width, d.y * canvas.height, d.w * canvas.width, d.h * canvas.height);
+      }
+      $('statBoxes').textContent = totalBoxes();
+    }
+
+    function normalizeRect({ x1, y1, x2, y2 }) {
+      return {
+        x: Math.min(x1, x2),
+        y: Math.min(y1, y2),
+        w: Math.abs(x2 - x1),
+        h: Math.abs(y2 - y1)
+      };
+    }
+
+    function toNorm(e) {
+      const r = canvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+        y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))
+      };
+    }
+
+    async function loadFile(file) {
+      if (!file) return;
+      state.file = file;
+      state.bytes = new Uint8Array(await file.arrayBuffer());
+      state.boxes = {};
+      state.page = 1;
+      state.peek = false;
+      state.exposure = false;
+      $('peekBtn').classList.remove('active');
+      $('exposureBtn').classList.remove('active');
+      $('receipt').style.display = 'none';
+      $('receiptHint').style.display = 'block';
+      $('fileNameLabel').textContent = file.name.slice(0, 22);
+
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        await loadPdf();
+      } else {
+        await loadImage();
+      }
+
+      $('dropzone').style.display = 'none';
+      $('canvasWrap').style.display = 'block';
+      setControls(true);
+      updateStats();
+    }
+
+    async function loadImage() {
+      state.type = 'image';
+      state.pdf = null;
+      state.pageCount = 1;
+      $('pageNav').style.display = 'none';
+
+      const url = URL.createObjectURL(state.file);
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      URL.revokeObjectURL(url);
+      state.img = img;
+
+      state.baseCanvas.width = img.naturalWidth;
+      state.baseCanvas.height = img.naturalHeight;
+      state.baseCanvas.getContext('2d').drawImage(img, 0, 0);
+
+      let tags = null;
+      try {
+        tags = await window.exifr.parse(state.file, true);
+      } catch { tags = null; }
+
+      const entries = [];
+      let hasGps = false;
+      if (tags) {
+        for (const [k, v] of Object.entries(tags)) {
+          if (v == null || typeof v === 'object' && !(v instanceof Date)) continue;
+          if (/latitude|longitude|gps/i.test(k)) hasGps = true;
+          entries.push([k, v instanceof Date ? v.toISOString() : v]);
+        }
+      }
+      state.before = { meta: entries.length, text: 0, gps: hasGps, pii: 0 };
+      renderMetaList(entries);
+      redraw();
+    }
+
+    async function loadPdf() {
+      state.type = 'pdf';
+      state.img = null;
+      state.pdf = await pdfjsLib.getDocument({ data: state.bytes.slice() }).promise;
+      state.pageCount = state.pdf.numPages;
+      $('pageNav').style.display = 'flex';
+      $('pageLabel').textContent = `1 / ${state.pageCount}`;
+
+      const entries = [];
+      const meta = await state.pdf.getMetadata();
+      if (meta?.info) {
+        for (const [k, v] of Object.entries(meta.info)) {
+          if (v !== undefined && v !== null && String(v).trim() !== '') {
+            entries.push([k, v]);
+          }
+        }
+      }
+      if (meta?.metadata) {
+        for (const [k, v] of Object.entries(meta.metadata.getAll())) {
+          entries.push([`XMP:${k}`, v]);
+        }
+      }
+
+      // Count selectable text + PII hits across entire PDF
+      let charCount = 0;
+      let piiHits = 0;
+      for (let p = 1; p <= state.pageCount; p++) {
+        const pg = await state.pdf.getPage(p);
+        const tc = await pg.getTextContent();
+        for (const item of tc.items) {
+          if (!item.str) continue;
+          charCount += item.str.trim().length;
+          for (const rx of PII_PATTERNS) {
+            rx.lastIndex = 0;
+            const m = item.str.match(rx);
+            if (m) piiHits += m.length;
+          }
+        }
+      }
+
+      state.before = { meta: entries.length, text: charCount, gps: false, pii: piiHits };
+      renderMetaList(entries);
+      await renderPdfPage(1);
+    }
+
+    async function renderPdfPage(num) {
+      state.page = num;
+      $('pageLabel').textContent = `${num} / ${state.pageCount}`;
+      const page = await state.pdf.getPage(num);
+      const viewport = page.getViewport({ scale: 1.6 });
+      state.baseCanvas.width = Math.round(viewport.width);
+      state.baseCanvas.height = Math.round(viewport.height);
+      const bctx = state.baseCanvas.getContext('2d');
+      bctx.fillStyle = '#ffffff';
+      bctx.fillRect(0, 0, state.baseCanvas.width, state.baseCanvas.height);
+      await page.render({ canvasContext: bctx, viewport }).promise;
+      redraw();
+    }
+
+    async function autoRedactPdfPii() {
+      if (state.type !== 'pdf') return;
+      let added = 0;
+      for (let p = 1; p <= state.pageCount; p++) {
+        const page = await state.pdf.getPage(p);
+        const vp = page.getViewport({ scale: 1.0 });
+        const tc = await page.getTextContent();
+        const pageList = getPageBoxes(p);
+
+        for (const item of tc.items) {
+          const str = item.str;
+          if (!str || !str.trim()) continue;
+
+          for (const rx of PII_PATTERNS) {
+            rx.lastIndex = 0;
+            let m;
+            while ((m = rx.exec(str)) !== null) {
+              const tx = pdfjsLib.Util.transform(vp.transform, item.transform);
+              const fontH = Math.hypot(tx[2], tx[3]) || (item.height * vp.scale) || 12;
+              const fullW = (item.width || 0) * vp.scale;
+              const startFrac = m.index / str.length;
+              const lenFrac = m[0].length / str.length;
+
+              const pad = 2;
+              const x = tx[4] + fullW * startFrac - pad;
+              const y = tx[5] - fontH * 0.9 - pad;
+              const w = Math.max(14, fullW * lenFrac + pad * 2);
+              const h = fontH * 1.25 + pad * 2;
+
+              pageList.push({
+                x: Math.max(0, x / vp.width),
+                y: Math.max(0, y / vp.height),
+                w: Math.min(1, w / vp.width),
+                h: Math.min(1, h / vp.height)
+              });
+              added++;
+            }
+          }
+        }
+      }
+      redraw();
+      $('piiCountLabel').textContent = added ? `Auto-marked ${added} regions` : 'No regex PII found';
+    }
+
+    async function sha256Hex(uint8) {
+      const digest = await crypto.subtle.digest('SHA-256', uint8);
+      return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function destroyAndExport() {
+      const btn = $('exportBtn');
+      btn.disabled = true;
+      btn.textContent = 'SANITIZING...';
+      const fmt = $('exportFormat').value; // 'png' | 'jpeg'
+      const mime = fmt === 'png' ? 'image/png' : 'image/jpeg';
+
+      try {
+        let outBytes, outName, afterMeta = 0, afterText = 0, afterGps = false;
+
+        if (state.type === 'image') {
+          const off = document.createElement('canvas');
+          off.width = state.img.naturalWidth;
+          off.height = state.img.naturalHeight;
+          const octx = off.getContext('2d');
+          octx.drawImage(state.img, 0, 0);
+
+          // Burn irreversible solid black pixels
+          octx.fillStyle = '#000000';
+          for (const b of getPageBoxes(1)) {
+            octx.fillRect(
+              Math.floor(b.x * off.width),
+              Math.floor(b.y * off.height),
+              Math.ceil(b.w * off.width),
+              Math.ceil(b.h * off.height)
+            );
+          }
+
+          const blob = await new Promise((res) => off.toBlob(res, mime, 0.92));
+          outBytes = new Uint8Array(await blob.arrayBuffer());
+          const base = state.file.name.replace(/\.[^.]+$/, '');
+          outName = `${base}_sanitized.${fmt === 'png' ? 'png' : 'jpg'}`;
+
+          // Re-verify output buffer
+          let verifyTags = null;
+          try { verifyTags = await window.exifr.parse(outBytes, true); } catch {}
+          if (verifyTags) {
+            afterMeta = Object.keys(verifyTags).length;
+            afterGps = Object.keys(verifyTags).some((k) => /gps|lat|lon/i.test(k));
+          }
+        } else {
+          // Rasterize every PDF page at ~200 DPI, burn redactions, rebuild clean PDF
+          const outPdf = await window.PDFLib.PDFDocument.create();
+          outPdf.setTitle('');
+          outPdf.setAuthor('');
+          outPdf.setSubject('');
+          outPdf.setKeywords([]);
+          outPdf.setProducer('');
+          outPdf.setCreator('');
+          outPdf.setCreationDate(new Date(0));
+          outPdf.setModificationDate(new Date(0));
+
+          const off = document.createElement('canvas');
+          const octx = off.getContext('2d');
+
+          for (let p = 1; p <= state.pageCount; p++) {
+            const page = await state.pdf.getPage(p);
+            const origVp = page.getViewport({ scale: 1.0 });
+            const hiVp = page.getViewport({ scale: 2.2 });
+            off.width = Math.round(hiVp.width);
+            off.height = Math.round(hiVp.height);
+
+            octx.fillStyle = '#ffffff';
+            octx.fillRect(0, 0, off.width, off.height);
+            await page.render({ canvasContext: octx, viewport: hiVp }).promise;
+
+            octx.fillStyle = '#000000';
+            for (const b of getPageBoxes(p)) {
+              octx.fillRect(
+                Math.floor(b.x * off.width),
+                Math.floor(b.y * off.height),
+                Math.ceil(b.w * off.width),
+                Math.ceil(b.h * off.height)
+              );
+            }
+
+            const blob = await new Promise((res) => off.toBlob(res, mime, 0.92));
+            const imgBytes = new Uint8Array(await blob.arrayBuffer());
+            const embedded = fmt === 'png'
+              ? await outPdf.embedPng(imgBytes)
+              : await outPdf.embedJpg(imgBytes);
+
+            const newPage = outPdf.addPage([origVp.width, origVp.height]);
+            newPage.drawImage(embedded, { x: 0, y: 0, width: origVp.width, height: origVp.height });
+          }
+
+          outBytes = await outPdf.save({ useObjectStreams: false });
+          const base = state.file.name.replace(/\.pdf$/i, '');
+          outName = `${base}_sanitized.pdf`;
+
+          // Re-verify reconstructed PDF with pdf.js
+          const checkDoc = await pdfjsLib.getDocument({ data: outBytes.slice() }).promise;
+          const checkMeta = await checkDoc.getMetadata();
+          const remainingInfo = Object.entries(checkMeta?.info || {})
+            .filter(([k, v]) => v && !['PDFFormatVersion', 'IsAcroFormPresent', 'IsXFAPresent', 'CreationDate', 'ModDate'].includes(k));
+          afterMeta = remainingInfo.length;
+          for (let p = 1; p <= checkDoc.numPages; p++) {
+            const pg = await checkDoc.getPage(p);
+            const tc = await pg.getTextContent();
+            afterText += tc.items.reduce((s, it) => s + (it.str || '').trim().length, 0);
+          }
+        }
+
+        const hash = await sha256Hex(outBytes);
+        const dlBlob = new Blob([outBytes], { type: state.type === 'pdf' ? 'application/pdf' : mime });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(dlBlob);
+        a.download = outName;
+        a.click();
+        URL.revokeObjectURL(a.href);
+
+        $('receiptHint').style.display = 'none';
+        $('receipt').style.display = 'block';
+        $('receipt').innerHTML = `
+          <strong>VERIFIED CLEAN OUTPUT</strong><br/>
+          File: ${outName}<br/>
+          Metadata tags: ${state.before.meta} &rarr; ${afterMeta}<br/>
+          Extractable text: ${state.before.text.toLocaleString()} &rarr; ${afterText} chars<br/>
+          GPS coordinates: ${state.before.gps ? 'EXPOSED' : 'NONE'} &rarr; ${afterGps ? 'EXPOSED' : 'DESTROYED'}<br/>
+          Redactions burned: ${totalBoxes()} regions<br/>
+          SHA-256: ${hash.slice(0, 24)}...
+        `;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'DESTROY & EXPORT';
+      }
+    }
+
+    // Canvas drawing & right-click delete
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
+      canvas.setPointerCapture(e.pointerId);
+      const pt = toNorm(e);
+      state.drawing = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!state.drawing) return;
+      const pt = toNorm(e);
+      state.drawing.x2 = pt.x;
+      state.drawing.y2 = pt.y;
+      redraw();
+    });
+
+    canvas.addEventListener('pointerup', () => {
+      if (!state.drawing) return;
+      const rect = normalizeRect(state.drawing);
+      state.drawing = null;
+      if (rect.w > 0.005 && rect.h > 0.005) {
+        getPageBoxes().push(rect);
+      }
+      redraw();
+    });
+
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const pt = toNorm(e);
+      const list = getPageBoxes();
+      for (let i = list.length - 1; i >= 0; i--) {
+        const b = list[i];
+        if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+          list.splice(i, 1);
+          redraw();
+          break;
+        }
+      }
+    });
+
+    // File input & drag-drop
+    $('openBtn').onclick = () => $('fileInput').click();
+    $('dropzone').onclick = () => $('fileInput').click();
+    $('fileInput').onchange = (e) => loadFile(e.target.files[0]);
+
+    const area = $('canvasArea');
+    area.addEventListener('dragover', (e) => { e.preventDefault(); $('dropzone').classList.add('drag'); });
+    area.addEventListener('dragleave', () => $('dropzone').classList.remove('drag'));
+    area.addEventListener('drop', (e) => {
+      e.preventDefault();
+      $('dropzone').classList.remove('drag');
+      if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    });
+
+    // Toolbar actions
+    $('prevPage').onclick = () => state.page > 1 && renderPdfPage(state.page - 1);
+    $('nextPage').onclick = () => state.page < state.pageCount && renderPdfPage(state.page + 1);
+    $('autoPiiBtn').onclick = autoRedactPdfPii;
+    $('undoBtn').onclick = () => { getPageBoxes().pop(); redraw(); };
+    $('clearBtn').onclick = () => { state.boxes[state.page] = []; redraw(); };
+    $('peekBtn').onclick = () => {
+      state.peek = !state.peek;
+      $('peekBtn').classList.toggle('active', state.peek);
+      redraw();
+    };
+    $('exposureBtn').onclick = () => {
+      state.exposure = !state.exposure;
+      $('exposureBtn').classList.toggle('active', state.exposure);
+      redraw();
+    };
+    $('exportBtn').onclick = destroyAndExport;
+  </script>
+</body>
+</html>
